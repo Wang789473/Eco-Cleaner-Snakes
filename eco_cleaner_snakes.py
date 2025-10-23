@@ -1,6 +1,7 @@
 import tkinter as tk
 import random as rand
 from PIL import Image, ImageTk
+import time
 
 # --- 1. Game Configuration ---
 WINDOW_TITLE = "Eco Cleaner Snakes (2 Players - Multi Trash)"
@@ -9,10 +10,18 @@ MAP_HEIGHT = 25
 BLOCK_SIZE = 30
 WIDTH = MAP_WIDTH * BLOCK_SIZE
 HEIGHT = MAP_HEIGHT * BLOCK_SIZE
+# --- Boost Settings ---
+BOOST_SPEED = 80  # Speed when boosting (milliseconds)
+BOOST_DURATION = 3.0  # Boost duration (seconds)
+BOOST_COOLDOWN = 5.0  # Boost cooldown time (seconds)
+# --- Cooldown display configuration ---
+COOLDOWN_BAR_WIDTH = 80
+COOLDOWN_BAR_HEIGHT = 8
+COOLDOWN_BAR_MARGIN = 5
 
 BG_COLOR = "#88CC88"
 
-# --- Enhanced Snake Colors and Styles ---
+# --- Snake Colors and Styles ---
 SNAKE1_COLOR = "#3333FF"  # Player 1: Blue
 SNAKE1_HEAD_COLOR = "#0000AA"
 SNAKE1_PATTERN_COLOR = "#6666FF"
@@ -21,11 +30,12 @@ SNAKE2_COLOR = "#FF3333"  # Player 2: Red
 SNAKE2_HEAD_COLOR = "#AA0000"
 SNAKE2_PATTERN_COLOR = "#FF6666"
 
-# Trash image list (supports multiple images)
-TRASH_IMAGE_FILES = ["trash1.png", "trash2.png", "trash3.png", "trash4.png", "trash5.png","trash6.png", "trash7.png", "trash8.png", "trash9.png"]
+# Trash image list
+TRASH_IMAGE_FILES = ["trash1.png", "trash2.png", "trash3.png", "trash4.png", "trash5.png",
+                     "trash6.png", "trash7.png", "trash8.png", "trash9.png"]
 trash_images = []
 
-# Key configuration: number of trash items on map simultaneously (adjustable, recommended 3-5)
+# Game settings
 MAX_TRASH_COUNT = 4
 
 # Player initial positions
@@ -41,28 +51,35 @@ START_TEXT = "Player 1: WASD   Player 2: Arrow Keys\nPress any key to start clea
 GAMEOVER_TEXT = "Game Over\nPress any key to restart"
 
 # --- 2. Game Global Variables ---
-# Changed to trash list (stores multiple trash items, each with position and image index)
 trashes = []
 
 # Player 1 (Blue - WASD)
 snake1 = {
     "body": [[START_X1, START_Y1 + 2], [START_X1, START_Y1 + 1], [START_X1, START_Y1]],
     "direction": 0,
-    "score": 0
+    "score": 0,
+    "boost_active": False,
+    "boost_end_time": 0,
+    "boost_cooldown_end": 0,
+    "last_update_time": 0
 }
 
 # Player 2 (Red - Arrow Keys)
 snake2 = {
     "body": [[START_X2, START_Y2 + 2], [START_X2, START_Y2 + 1], [START_X2, START_Y2]],
     "direction": 0,
-    "score": 0
+    "score": 0,
+    "boost_active": False,
+    "boost_end_time": 0,
+    "boost_cooldown_end": 0,
+    "last_update_time": 0
 }
 
 startFlag = False
 gameoverFlag = False
 speed = SPEED
 score_text_ids = {"p1": None, "p2": None}
-in_start_menu = True  # New flag for start menu state
+in_start_menu = True  # Start menu state
 
 # --- 3. Tkinter Initialization ---
 root = tk.Tk()
@@ -73,14 +90,14 @@ canvas = tk.Canvas(root, width=WIDTH, height=HEIGHT, bg=BG_COLOR)
 canvas.pack()
 canvas.focus_set()
 
-# Store button references for event binding
+# Button references
 start_button_id = None
 menu_button_id = None
 
 
 # --- 4. Game Core Functions ---
 def show_start_menu():
-    """Display the start menu with game rules and start button"""
+    """Display start menu with properly sized rules box (修复规则框过小问题)"""
     global in_start_menu, start_button_id
 
     canvas.delete("all")
@@ -105,14 +122,14 @@ def show_start_menu():
         font=("Arial", 18, "italic")
     )
 
-    # Rules Box - 调整高度，为按钮留出空间
+    # Rules Box - 显著增大规则框的宽度和高度，确保完全容纳文字
     rules_box = canvas.create_rectangle(
-        WIDTH // 2 - 250, 180,
-        WIDTH // 2 + 250, 420,  # 高度从400调整到420
+        WIDTH // 2 - 280, 170,  # 宽度增加60像素（左右各30）
+        WIDTH // 2 + 280, 480,  # 高度增加50像素，顶部上移10像素
         fill="#446644", outline="#88CC88", width=3
     )
 
-    # Rules Text - 调整行间距和位置
+    # Rules Text - 优化文字布局
     rules = [
         "🎮 GAME RULES 🎮",
         "",
@@ -122,8 +139,8 @@ def show_start_menu():
         "• Game ends when any snake crashes",
         "",
         "🎯 CONTROLS 🎯",
-        "• BLUE SNAKE (Player 1): WASD Keys",
-        "• RED SNAKE (Player 2): Arrow Keys",
+        "• BLUE SNAKE (Player 1): WASD Keys | Boost: V",
+        "• RED SNAKE (Player 2): Arrow Keys | Boost: B",
         "",
         "🏆 WINNING 🏆",
         "• Player with highest score when game ends wins!"
@@ -131,34 +148,35 @@ def show_start_menu():
 
     for i, line in enumerate(rules):
         color = "#FFFFFF" if "🎮" not in line and "🎯" not in line and "🏆" not in line else "#FFD700"
-        font_size = 13 if "🎮" not in line and "🎯" not in line and "🏆" not in line else 15  # 稍微减小字体
+        font_size = 12 if "🎮" not in line and "🎯" not in line and "🏆" not in line else 14
         font_weight = "normal" if "🎮" not in line and "🎯" not in line and "🏆" not in line else "bold"
 
         canvas.create_text(
-            WIDTH // 2, 200 + i * 18,  # 行间距从20调整到18
+            WIDTH // 2, 200 + i * 22,  # 优化文字起始位置
             text=line,
             fill=color,
             font=("Arial", font_size, font_weight),
-            justify=tk.CENTER
+            justify=tk.CENTER,
+            width=500  # 限制文本宽度，防止过长行溢出
         )
 
-    # Start Button - 调整位置到规则框下方
+    # Start Button - 调整按钮位置
     start_button_id = canvas.create_rectangle(
-        WIDTH // 2 - 80, 450,  # Y坐标从430调整到450
-        WIDTH // 2 + 80, 500,  # Y坐标从480调整到500
+        WIDTH // 2 - 80, 500,  # 与规则框保持适当距离
+        WIDTH // 2 + 80, 550,
         fill="#44AA44", outline="#88CC88", width=2,
         tags="start_button"
     )
 
     canvas.create_text(
-        WIDTH // 2, 475,  # Y坐标从455调整到475
+        WIDTH // 2, 525,
         text="START GAME",
         fill="#FFFFFF",
         font=("Arial", 18, "bold"),
         tags="start_button_text"
     )
 
-    # Bind click event to start button
+    # Button bindings
     canvas.tag_bind("start_button", "<Button-1>", start_game_from_menu)
     canvas.tag_bind("start_button_text", "<Button-1>", start_game_from_menu)
     canvas.tag_bind("start_button", "<Enter>", lambda e: canvas.itemconfig(start_button_id, fill="#55BB55"))
@@ -168,40 +186,48 @@ def show_start_menu():
 def start_game_from_menu(event=None):
     """Start the game from the menu"""
     global in_start_menu, startFlag
-    print("Starting game from menu...")  # Debug print
     in_start_menu = False
     startFlag = True
 
-    # Initial direction (prevent snakes from being stationary)
-    snake1["direction"] = KEY_A  # Blue starts moving left (A)
-    snake2["direction"] = KEY_LEFT  # Red starts moving left (Arrow Left)
+    # Initial direction
+    snake1["direction"] = KEY_A  # Blue starts left
+    snake2["direction"] = KEY_LEFT  # Red starts left
 
     canvas.delete("all")
-    # Initialize game properly
     initialize_game()
     update()
 
 
 def initialize_game():
-    """Initialize the game state for a new game"""
+    """Initialize game state for new game"""
     global trashes, speed, gameoverFlag, startFlag
-    # Clear old trash
+
     trashes = []
-    # Generate initial trash (fill up to MAX_TRASH_COUNT items)
     fillTrashesToMax()
-    # Reset Player 1 (Blue - WASD)
+
+    # Reset Player 1
     snake1["body"] = [[START_X1, START_Y1 + 2], [START_X1, START_Y1 + 1], [START_X1, START_Y1]]
     snake1["direction"] = KEY_A
     snake1["score"] = 0
-    # Reset Player 2 (Red - Arrow Keys)
+    snake1["boost_active"] = False
+    snake1["boost_end_time"] = 0
+    snake1["boost_cooldown_end"] = 0
+    snake1["last_update_time"] = time.time()
+
+    # Reset Player 2
     snake2["body"] = [[START_X2, START_Y2 + 2], [START_X2, START_Y2 + 1], [START_X2, START_Y2]]
     snake2["direction"] = KEY_LEFT
     snake2["score"] = 0
-    # Reset speed and states
+    snake2["boost_active"] = False
+    snake2["boost_end_time"] = 0
+    snake2["boost_cooldown_end"] = 0
+    snake2["last_update_time"] = time.time()
+
+    # Reset other states
     speed = SPEED
     gameoverFlag = False
 
-    # Draw initial elements immediately
+    # Draw initial elements
     drawSnake(snake1["body"], SNAKE1_COLOR, SNAKE1_HEAD_COLOR, SNAKE1_PATTERN_COLOR)
     drawSnake(snake2["body"], SNAKE2_COLOR, SNAKE2_HEAD_COLOR, SNAKE2_PATTERN_COLOR)
     drawAllTrashes()
@@ -209,19 +235,18 @@ def initialize_game():
 
 
 def drawBlock(item, color, outline_color=None, pattern=False, pattern_color=None):
-    """Draw block (snake body/cover snake tail) with enhanced styling"""
+    """Draw game block with styling"""
     x = item[0] * BLOCK_SIZE
     y = item[1] * BLOCK_SIZE
 
-    # Main body
+    # Main block
     block_id = canvas.create_rectangle(
         x, y, x + BLOCK_SIZE, y + BLOCK_SIZE,
         fill=color, outline=outline_color or color, width=2
     )
 
-    # Add pattern for visual appeal (alternating pattern for snake body)
+    # Add pattern
     if pattern and pattern_color:
-        # Draw small circles as pattern
         pattern_margin = BLOCK_SIZE // 4
         canvas.create_oval(
             x + pattern_margin, y + pattern_margin,
@@ -231,7 +256,7 @@ def drawBlock(item, color, outline_color=None, pattern=False, pattern_color=None
 
 
 def drawSnakeHead(item, head_color, outline_color):
-    """Draw a specially styled snake head"""
+    """Draw styled snake head"""
     x = item[0] * BLOCK_SIZE
     y = item[1] * BLOCK_SIZE
 
@@ -260,153 +285,324 @@ def drawSnakeHead(item, head_color, outline_color):
 
 
 def drawSnake(snake_body, snake_color, head_color, pattern_color):
-    """Draw complete snake with enhanced visuals"""
+    """Draw complete snake"""
     for i, item in enumerate(snake_body):
         if i == 0:
-            # Draw special head
             drawSnakeHead(item, head_color, snake_color)
         else:
-            # Draw body with pattern (alternating pattern for visual interest)
-            pattern = (i % 2 == 0)  # Every other segment gets pattern
+            pattern = (i % 2 == 0)
             drawBlock(item, snake_color, snake_color, pattern, pattern_color)
 
 
 def drawTrash(trash_info):
-    """Draw single trash image"""
+    """Draw single trash item"""
     x, y = trash_info["position"]
     img_x = x * BLOCK_SIZE
     img_y = y * BLOCK_SIZE
     img = trash_images[trash_info["image_index"]]
-    # Add unique ID to trash image for easy deletion later
     trash_id = canvas.create_image(img_x, img_y, anchor=tk.NW, image=img)
-    trash_info["id"] = trash_id  # Store canvas ID for trash
+    trash_info["id"] = trash_id
 
 
 def drawAllTrashes():
-    """Draw all trash items (delete before redrawing on refresh)"""
-    # Delete all previous trash first
+    """Draw all trash items"""
+    # Delete previous trash
     for trash in trashes:
         if "id" in trash and trash["id"]:
             canvas.delete(trash["id"])
-    # Draw all new trash
+    # Draw new trash
     for trash in trashes:
         drawTrash(trash)
 
 
 def updateScores():
-    """Update and display both players' scores"""
-    # Delete old scores
+    """Update and display scores with boost info"""
+    current_time = time.time()
+
+    # Delete old elements
     if score_text_ids["p1"]:
         canvas.delete(score_text_ids["p1"])
     if score_text_ids["p2"]:
         canvas.delete(score_text_ids["p2"])
-    # Draw new scores
+    canvas.delete("cooldown_bar")
+    canvas.delete("cooldown_text")
+
+    # Player 1 cooldown state
+    p1_cooldown_remaining = max(0, snake1["boost_cooldown_end"] - current_time)
+    p1_can_boost = p1_cooldown_remaining <= 0
+
+    # Player 2 cooldown state
+    p2_cooldown_remaining = max(0, snake2["boost_cooldown_end"] - current_time)
+    p2_can_boost = p2_cooldown_remaining <= 0
+
+    # Player 1 status text
+    if snake1["boost_active"]:
+        p1_status = " 🚀Boosting!"
+        p1_color = "#00FFFF"
+    elif p1_can_boost:
+        p1_status = " ✓Ready"
+        p1_color = SNAKE1_COLOR
+    else:
+        p1_status = f" ⏳{p1_cooldown_remaining:.1f}s"
+        p1_color = "#888888"
+
+    # Player 2 status text
+    if snake2["boost_active"]:
+        p2_status = " 🚀Boosting!"
+        p2_color = "#FFFF00"
+    elif p2_can_boost:
+        p2_status = " ✓Ready"
+        p2_color = SNAKE2_COLOR
+    else:
+        p2_status = f" ⏳{p2_cooldown_remaining:.1f}s"
+        p2_color = "#888888"
+
+    # Draw scores
     score_text_ids["p1"] = canvas.create_text(
-        80, 20, fill=SNAKE1_COLOR, font=("Arial", 18, "bold"),
-        text=f"Player 1: {snake1['score']}"
+        100, 20, fill=p1_color, font=("Arial", 14, "bold"),
+        text=f"P1: {snake1['score']}{p1_status}"
     )
     score_text_ids["p2"] = canvas.create_text(
-        WIDTH - 80, 20, fill=SNAKE2_COLOR, font=("Arial", 18, "bold"),
-        text=f"Player 2: {snake2['score']}"
+        WIDTH - 100, 20, fill=p2_color, font=("Arial", 14, "bold"),
+        text=f"P2: {snake2['score']}{p2_status}"
+    )
+
+    # Draw cooldown bars
+    draw_cooldown_bars(current_time)
+
+
+def draw_cooldown_bars(current_time):
+    """Draw cooldown progress bars"""
+    # Player 1 cooldown progress
+    p1_cooldown_total = BOOST_DURATION + BOOST_COOLDOWN
+    p1_cooldown_elapsed = current_time - (snake1["boost_cooldown_end"] - p1_cooldown_total)
+    p1_cooldown_progress = min(1.0, max(0.0, p1_cooldown_elapsed / p1_cooldown_total))
+
+    # Player 2 cooldown progress
+    p2_cooldown_total = BOOST_DURATION + BOOST_COOLDOWN
+    p2_cooldown_elapsed = current_time - (snake2["boost_cooldown_end"] - p2_cooldown_total)
+    p2_cooldown_progress = min(1.0, max(0.0, p2_cooldown_elapsed / p2_cooldown_total))
+
+    # Player 1 cooldown bar
+    p1_bar_x = 100 - COOLDOWN_BAR_WIDTH // 2
+    p1_bar_y = 45
+    canvas.create_rectangle(
+        p1_bar_x, p1_bar_y,
+        p1_bar_x + COOLDOWN_BAR_WIDTH, p1_bar_y + COOLDOWN_BAR_HEIGHT,
+        fill="#444444", outline="#666666", width=1,
+        tags="cooldown_bar"
+    )
+    # Progress color
+    if snake1["boost_active"]:
+        bar_color = "#00FFFF"
+    elif p1_cooldown_progress >= 1.0:
+        bar_color = "#00FF00"
+    else:
+        bar_color = "#FFAA00"
+    canvas.create_rectangle(
+        p1_bar_x, p1_bar_y,
+        p1_bar_x + COOLDOWN_BAR_WIDTH * p1_cooldown_progress, p1_bar_y + COOLDOWN_BAR_HEIGHT,
+        fill=bar_color, outline="",
+        tags="cooldown_bar"
+    )
+
+    # Player 2 cooldown bar
+    p2_bar_x = WIDTH - 100 - COOLDOWN_BAR_WIDTH // 2
+    p2_bar_y = 45
+    canvas.create_rectangle(
+        p2_bar_x, p2_bar_y,
+        p2_bar_x + COOLDOWN_BAR_WIDTH, p2_bar_y + COOLDOWN_BAR_HEIGHT,
+        fill="#444444", outline="#666666", width=1,
+        tags="cooldown_bar"
+    )
+    # Progress color
+    if snake2["boost_active"]:
+        bar_color = "#FFFF00"
+    elif p2_cooldown_progress >= 1.0:
+        bar_color = "#00FF00"
+    else:
+        bar_color = "#FFAA00"
+    canvas.create_rectangle(
+        p2_bar_x, p2_bar_y,
+        p2_bar_x + COOLDOWN_BAR_WIDTH * p2_cooldown_progress, p2_bar_y + COOLDOWN_BAR_HEIGHT,
+        fill=bar_color, outline="",
+        tags="cooldown_bar"
+    )
+
+    # Boost key hints
+    canvas.create_text(
+        p1_bar_x + COOLDOWN_BAR_WIDTH // 2, p2_bar_y + 20,
+        text="[V] Boost", fill="#CCCCCC", font=("Arial", 10),
+        tags="cooldown_text"
+    )
+    canvas.create_text(
+        p2_bar_x + COOLDOWN_BAR_WIDTH // 2, p2_bar_y + 20,
+        text="[B] Boost", fill="#CCCCCC", font=("Arial", 10),
+        tags="cooldown_text"
     )
 
 
 def generateSingleTrash():
-    """Generate new trash (ensure not on snake bodies)"""
+    """Generate new trash (not on snake bodies)"""
     while True:
-        # Random position and image
         new_trash_pos = [rand.randint(0, MAP_WIDTH - 1), rand.randint(0, MAP_HEIGHT - 1)]
-        # Check if position is on either snake (avoid trash spawning on snakes)
         if new_trash_pos not in snake1["body"] and new_trash_pos not in snake2["body"]:
             return {
                 "position": new_trash_pos,
                 "image_index": rand.randint(0, len(trash_images) - 1),
-                "id": None  # Canvas ID assigned during drawing
+                "id": None
             }
 
 
 def fillTrashesToMax():
-    """Replenish trash to ensure MAX_TRASH_COUNT items on map"""
+    """Keep trash count at MAX_TRASH_COUNT"""
     current_trash_count = len(trashes)
     if current_trash_count < MAX_TRASH_COUNT:
-        # Number of trash items needed
         need_count = MAX_TRASH_COUNT - current_trash_count
         for _ in range(need_count):
             trashes.append(generateSingleTrash())
 
 
 def checkTrashCollision(head, snake):
-    """Check if snake head eats trash, add points and refresh trash if so"""
+    """Check if snake ate trash"""
     global trashes
     for i, trash in enumerate(trashes):
         if head == trash["position"]:
-            # 1. Snake gains +1 point
+            # Add point
             snake["score"] += 1
-            # 2. Delete eaten trash
+            # Remove eaten trash
             if "id" in trash and trash["id"]:
                 canvas.delete(trash["id"])
             del trashes[i]
-            # 3. Immediately add new trash
+            # Add new trash
             trashes.append(generateSingleTrash())
-            # 4. Snake grows longer
+            # Grow snake
             snake["body"].append(snake["body"][-1][:])
-            # 5. Increase game speed (difficulty increase)
+            # Increase speed
             global speed
             if speed > 60:
                 speed -= 2
-            return True  # Ate trash
-    return False  # Didn't eat
+            return True
+    return False
 
 
 def gameUpdate():
-    """Update game state (both snakes + multiple trash items)"""
-    # --- Update Player 1 (Blue - WASD) ---
-    # Remove tail (cover with background color)
-    tail1 = snake1["body"].pop()
-    drawBlock(tail1, color=BG_COLOR)
-    # Calculate new head
-    head1 = [snake1["body"][0][0], snake1["body"][0][1]]
-    snake1["body"].insert(0, head1)
-    # Move head
-    if snake1["direction"] == KEY_A:  # A left
-        head1[0] -= 1
-    elif snake1["direction"] == KEY_W:  # W up
-        head1[1] -= 1
-    elif snake1["direction"] == KEY_D:  # D right
-        head1[0] += 1
-    elif snake1["direction"] == KEY_S:  # S down
-        head1[1] += 1
-    # Draw Player 1
-    drawSnake(snake1["body"], SNAKE1_COLOR, SNAKE1_HEAD_COLOR, SNAKE1_PATTERN_COLOR)
+    """Update game state"""
+    current_time = time.time()
 
-    # --- Update Player 2 (Red - Arrow Keys) ---
-    tail2 = snake2["body"].pop()
-    drawBlock(tail2, color=BG_COLOR)
-    head2 = [snake2["body"][0][0], snake2["body"][0][1]]
-    snake2["body"].insert(0, head2)
-    if snake2["direction"] == KEY_LEFT:
-        head2[0] -= 1
-    elif snake2["direction"] == KEY_UP:
-        head2[1] -= 1
-    elif snake2["direction"] == KEY_RIGHT:
-        head2[0] += 1
-    elif snake2["direction"] == KEY_DOWN:
-        head2[1] += 1
-    drawSnake(snake2["body"], SNAKE2_COLOR, SNAKE2_HEAD_COLOR, SNAKE2_PATTERN_COLOR)
+    # Update Player 1
+    snake1_speed = BOOST_SPEED if snake1["boost_active"] else speed
+    if current_time - snake1["last_update_time"] >= snake1_speed / 1000.0:
+        tail1 = snake1["body"].pop()
+        drawBlock(tail1, color=BG_COLOR)
+        head1 = [snake1["body"][0][0], snake1["body"][0][1]]
+        snake1["body"].insert(0, head1)
+        # Move head
+        if snake1["direction"] == KEY_A:
+            head1[0] -= 1
+        elif snake1["direction"] == KEY_W:
+            head1[1] -= 1
+        elif snake1["direction"] == KEY_D:
+            head1[0] += 1
+        elif snake1["direction"] == KEY_S:
+            head1[1] += 1
+        drawSnake(snake1["body"], SNAKE1_COLOR, SNAKE1_HEAD_COLOR, SNAKE1_PATTERN_COLOR)
+        snake1["last_update_time"] = current_time
 
-    # --- Check trash collisions + refresh trash ---
-    checkTrashCollision(head1, snake1)
-    checkTrashCollision(head2, snake2)
-    # Draw all trash (delete before drawing to avoid overlap)
+    # Update Player 2
+    snake2_speed = BOOST_SPEED if snake2["boost_active"] else speed
+    if current_time - snake2["last_update_time"] >= snake2_speed / 1000.0:
+        tail2 = snake2["body"].pop()
+        drawBlock(tail2, color=BG_COLOR)
+        head2 = [snake2["body"][0][0], snake2["body"][0][1]]
+        snake2["body"].insert(0, head2)
+        # Move head
+        if snake2["direction"] == KEY_LEFT:
+            head2[0] -= 1
+        elif snake2["direction"] == KEY_UP:
+            head2[1] -= 1
+        elif snake2["direction"] == KEY_RIGHT:
+            head2[0] += 1
+        elif snake2["direction"] == KEY_DOWN:
+            head2[1] += 1
+        drawSnake(snake2["body"], SNAKE2_COLOR, SNAKE2_HEAD_COLOR, SNAKE2_PATTERN_COLOR)
+        snake2["last_update_time"] = current_time
+
+    # Check trash collisions
+    head1 = snake1["body"][0] if snake1["body"] else None
+    head2 = snake2["body"][0] if snake2["body"] else None
+
+    if head1:
+        checkTrashCollision(head1, snake1)
+    if head2:
+        checkTrashCollision(head2, snake2)
+
+    # Update visuals
     drawAllTrashes()
-    # Update scores
     updateScores()
 
     return head1, head2
 
 
+def activate_boost(snake, player_num):
+    """Activate snake boost"""
+    current_time = time.time()
+
+    # Check cooldown
+    if current_time < snake["boost_cooldown_end"]:
+        return False
+
+    # Activate boost
+    snake["boost_active"] = True
+    snake["boost_end_time"] = current_time + BOOST_DURATION
+    snake["boost_cooldown_end"] = current_time + BOOST_DURATION + BOOST_COOLDOWN
+    return True
+
+
+def update_boost_states():
+    """Update boost states"""
+    current_time = time.time()
+
+    # Player 1 boost state
+    if snake1["boost_active"] and current_time >= snake1["boost_end_time"]:
+        snake1["boost_active"] = False
+
+    # Player 2 boost state
+    if snake2["boost_active"] and current_time >= snake2["boost_end_time"]:
+        snake2["boost_active"] = False
+
+
+def draw_boost_effects():
+    """Draw boost visual effects"""
+    if snake1["boost_active"]:
+        head = snake1["body"][0]
+        x, y = head[0] * BLOCK_SIZE, head[1] * BLOCK_SIZE
+        # Particles
+        for i in range(3):
+            offset_x = rand.randint(-5, 5)
+            offset_y = rand.randint(-5, 5)
+            canvas.create_oval(
+                x + offset_x, y + offset_y,
+                x + offset_x + 8, y + offset_y + 8,
+                fill="#00FFFF", outline=""
+            )
+
+    if snake2["boost_active"]:
+        head = snake2["body"][0]
+        x, y = head[0] * BLOCK_SIZE, head[1] * BLOCK_SIZE
+        # Particles
+        for i in range(3):
+            offset_x = rand.randint(-5, 5)
+            offset_y = rand.randint(-5, 5)
+            canvas.create_oval(
+                x + offset_x, y + offset_y,
+                x + offset_x + 8, y + offset_y + 8,
+                fill="#FFFF00", outline=""
+            )
+
+
 def checkCollision(head, body, other_body):
-    """Check collisions (wall/self/opponent)"""
+    """Check for collisions"""
     # Wall collision
     if head[0] < 0 or head[0] >= MAP_WIDTH or head[1] < 0 or head[1] >= MAP_HEIGHT:
         return True
@@ -422,34 +618,48 @@ def checkCollision(head, body, other_body):
 def update():
     """Main game loop"""
     global gameoverFlag
+
     if not gameoverFlag and startFlag:
+        update_boost_states()
         head1, head2 = gameUpdate()
-        # Check if either player collides (game over)
-        if checkCollision(head1, snake1["body"], snake2["body"]) or checkCollision(head2, snake2["body"],
-                                                                                   snake1["body"]):
+        draw_boost_effects()
+
+        # Check for game over
+        if (head1 and checkCollision(head1, snake1["body"], snake2["body"])) or (
+                head2 and checkCollision(head2, snake2["body"], snake1["body"])):
             gameoverFlag = True
-        # Refresh game with new speed
-        root.after(speed, update)
+
+        root.after(16, update)  # ~60 FPS
     elif gameoverFlag:
         overUpdate()
 
 
 def move(event):
-    """Handle keyboard input (dual player control) - SWAPPED CONTROLS"""
+    """Handle keyboard input"""
     global startFlag, gameoverFlag, in_start_menu
 
-    # If in start menu, any key can start the game
+    # Start from menu
     if in_start_menu:
         start_game_from_menu()
         return
 
-    # Start/restart game from game over screen
+    # Restart from game over
     if not startFlag and gameoverFlag:
-        if event.keycode:  # Any key restarts
+        if event.keycode:
             start_game_from_menu()
         return
 
-    # Player 1 (Blue): WASD control (no U-turns)
+    # Player 1 boost (V key)
+    if event.keycode == 86:
+        activate_boost(snake1, 1)
+        return
+
+    # Player 2 boost (B key)
+    if event.keycode == 66:
+        activate_boost(snake2, 2)
+        return
+
+    # Player 1 movement (WASD)
     if event.keycode in [KEY_W, KEY_A, KEY_S, KEY_D]:
         if not ((snake1["direction"] == KEY_A and event.keycode == KEY_D) or
                 (snake1["direction"] == KEY_W and event.keycode == KEY_S) or
@@ -457,7 +667,7 @@ def move(event):
                 (snake1["direction"] == KEY_S and event.keycode == KEY_W)):
             snake1["direction"] = event.keycode
 
-    # Player 2 (Red): Arrow Keys control (no U-turns)
+    # Player 2 movement (Arrow keys)
     if event.keycode in [KEY_LEFT, KEY_UP, KEY_RIGHT, KEY_DOWN]:
         if not ((snake2["direction"] == KEY_LEFT and event.keycode == KEY_RIGHT) or
                 (snake2["direction"] == KEY_UP and event.keycode == KEY_DOWN) or
@@ -467,9 +677,10 @@ def move(event):
 
 
 def overUpdate():
-    """Game over screen (show winner and final score)"""
+    """Game over screen"""
     global startFlag, menu_button_id
     x, y = int(WIDTH / 2), int(HEIGHT / 2)
+
     # Determine winner
     if snake1["score"] > snake2["score"]:
         winner_text = "Player 1 Wins!"
@@ -480,28 +691,29 @@ def overUpdate():
     else:
         winner_text = "It's a Tie!"
         winner_color = "#FFCC00"
-    # Draw game over text
-    canvas.create_text(x, y - 30, fill=winner_color, font=("Arial", 32, "bold"), text=winner_text)
-    canvas.create_text(x, y + 20, fill="#FFFFFF", font=("Arial", 24),
-                       text=f"Final Score: {snake1['score']} VS {snake2['score']}")
-    canvas.create_text(x, y + 60, fill="#FF0000", font=("Arial", 20), text=GAMEOVER_TEXT)
 
-    # Add "Back to Menu" button
+    # Draw game over text with proper spacing
+    canvas.create_text(x, y - 50, fill=winner_color, font=("Arial", 32, "bold"), text=winner_text)
+    canvas.create_text(x, y + 10, fill="#FFFFFF", font=("Arial", 24),
+                       text=f"Final Score: {snake1['score']} VS {snake2['score']}")
+    canvas.create_text(x, y + 70, fill="#FF0000", font=("Arial", 20), text=GAMEOVER_TEXT)
+
+    # "Back to Menu" button
     menu_button_id = canvas.create_rectangle(
-        x - 100, y + 100,
-        x + 100, y + 140,
+        x - 100, y + 130,
+        x + 100, y + 170,
         fill="#446644", outline="#88CC88", width=2,
         tags="menu_button"
     )
     canvas.create_text(
-        x, y + 120,
+        x, y + 150,
         text="Back to Menu",
         fill="#FFFFFF",
         font=("Arial", 14, "bold"),
         tags="menu_button_text"
     )
 
-    # Bind click event to menu button
+    # Button bindings
     canvas.tag_bind("menu_button", "<Button-1>", lambda e: show_start_menu())
     canvas.tag_bind("menu_button_text", "<Button-1>", lambda e: show_start_menu())
     canvas.tag_bind("menu_button", "<Enter>", lambda e: canvas.itemconfig(menu_button_id, fill="#557755"))
@@ -525,7 +737,7 @@ except Exception as e:
     trash_images = [None]
 
 
-    # Fallback: use colored squares instead of trash images
+    # Fallback: colored squares for trash
     def drawTrash(trash_info):
         if trash_images[0] is None:
             x, y = trash_info["position"]
@@ -544,7 +756,6 @@ except Exception as e:
             trash_info["id"] = trash_id
 
 # --- 6. Start Game ---
-# Show start menu instead of initializing game directly
 show_start_menu()
 canvas.bind("<Key>", move)
 root.mainloop()
