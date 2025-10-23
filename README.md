@@ -1,4 +1,3 @@
-# 更新后的 README.md（含游戏演示视频）
 # Eco Cleaner Snakes 🐍♻️  
 A fun 2-player competitive snake game with an environmental twist! Two snakes compete to clean up trash in their ecosystem, promoting awareness about environmental cleanup through engaging gameplay.  
 
